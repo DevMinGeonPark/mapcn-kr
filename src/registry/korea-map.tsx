@@ -16,13 +16,12 @@ import { Map, useMap } from "@/components/ui/map";
 /**
  * Korean administrative boundaries for mapcn.
  *
- * Data: 통계청 SGIS via vuski/admdongkor (CC BY 4.0) — simplified to
- * 시도(provinces) / 시군구(municipalities) / 읍면동(neighborhoods) GeoJSON,
- * served from this project's repository. Override `dataBaseUrl` or `data`
- * to self-host.
+ * Data: 통계청 SGIS via vuski/admdongkor + 행안부 리 경계 (CC BY 4.0) —
+ * simplified to 시도 / 시군구 / 읍면동 / 리 GeoJSON, served from this
+ * project's repository. Override `dataBaseUrl` or `data` to self-host.
  */
 
-/** Where the default boundary GeoJSON is fetched from (sido/sgg/emd.json). */
+/** Where the default boundary GeoJSON is fetched from. */
 const DEFAULT_DATA_BASE_URL =
   "https://cdn.jsdelivr.net/gh/DevMinGeonPark/mapcn-kr@main/data";
 
@@ -35,24 +34,28 @@ export const KOREA_BOUNDS: [[number, number], [number, number]] = [
 type AdminLevel = "sido" | "sgg" | "emd";
 
 export type KoreaRegion = {
-  /** Which admin level this feature belongs to. */
-  level: AdminLevel;
-  /** 통계청/행안부 admin code — 시도 2, 시군구 5, 읍면동 10 digits. */
+  /** Which admin level this feature belongs to ("ri" = 법정 리, the smallest unit). */
+  level: AdminLevel | "ri";
+  /** Admin code — 시도 2, 시군구 5, 읍면동 10 (행안부), 리 10 (법정) digits. */
   code: string;
-  /** Region name (e.g. "서울특별시", "종로구", "사직동"). */
+  /** Region name (e.g. "서울특별시", "종로구", "사직동", "동부리"). */
   name: string;
   /** Parent 시도 code. Equals `code` when `level` is "sido". */
   sidoCode: string;
-  /** Parent 시도 name. */
+  /** Parent 시도 name (empty for 리 — resolve via `emdCode`). */
   sidoName: string;
-  /** Parent 시군구 code (읍면동 only; equals `code` for 시군구). */
+  /** Parent 시군구 code. */
   sggCode?: string;
   /** Parent 시군구 name. */
   sggName?: string;
-  /** Number of 행정동 inside this region (1 for 읍면동 itself). */
+  /** Parent 행정 읍면동 code (리 only, spatially matched). */
+  emdCode?: string;
+  /** Number of 행정동 inside this region. */
   dongCount: number;
   /** Number of 시군구 inside this region (시도 only). */
   sggCount?: number;
+  /** Whether this 읍면동 contains 리 (읍면동 only). */
+  hasRi?: boolean;
 };
 
 type AdminProperties = {
@@ -64,6 +67,11 @@ type AdminProperties = {
   dong?: string;
   dong_cnt?: number;
   sgg_cnt?: number;
+  has_ri?: number;
+  // 리 (법정)
+  li_cd?: string;
+  li_nm?: string;
+  emd_adm?: string;
 };
 
 type FeatureCollection = GeoJSON.FeatureCollection<
@@ -71,16 +79,17 @@ type FeatureCollection = GeoJSON.FeatureCollection<
   AdminProperties
 >;
 
-/** One drill step: a 시도 split into 시군구, or a 시군구 split into 읍면동. */
+/** One drill step. 시도 → 시군구 → 읍면동(리 보유 시) 순으로 깊어집니다. */
 export type KoreaDrill =
   | { level: "sido"; code: string }
-  | { level: "sgg"; code: string; sidoCode: string };
+  | { level: "sgg"; code: string; sidoCode: string }
+  | { level: "emd"; code: string; sggCode: string; sidoCode: string };
 
 type KoreaAdminLayerProps = {
   /**
    * Which level to render nationwide: 시도, 시군구, or 읍면동.
    * With `drillDown` (default), clicking a region splits it into the next
-   * level — 시도 → 시군구 → 읍면동.
+   * level — 시도 → 시군구 → 읍면동 → 리(里, 읍·면 지역만).
    */
   level?: AdminLevel;
   /** Click a region to split it into the next admin level (default: true). */
@@ -95,9 +104,14 @@ type KoreaAdminLayerProps = {
   opacity?: { base?: number; hover?: number; selected?: number };
   /** Fit the map to a region when drilling into it (default: true). */
   fitBoundsOnDrill?: boolean;
-  /** Provide boundary data directly instead of fetching. */
-  data?: { sido?: FeatureCollection; sgg?: FeatureCollection; emd?: FeatureCollection };
-  /** Base URL to fetch `sido.json` / `sgg.json` / `emd.json` from. */
+  /** Provide boundary data directly instead of fetching. `ri` is keyed by 시도 code. */
+  data?: {
+    sido?: FeatureCollection;
+    sgg?: FeatureCollection;
+    emd?: FeatureCollection;
+    ri?: Record<string, FeatureCollection>;
+  };
+  /** Base URL to fetch `sido/sgg/emd.json` and `ri/{시도}.json` from. */
   dataBaseUrl?: string;
   /** Fired when a region is clicked. */
   onRegionClick?: (region: KoreaRegion) => void;
@@ -117,7 +131,7 @@ function fetchData(url: string): Promise<FeatureCollection> {
   return dataCache[url];
 }
 
-function toRegion(level: AdminLevel, p: AdminProperties): KoreaRegion {
+function toRegion(level: AdminLevel | "ri", p: AdminProperties): KoreaRegion {
   if (level === "sido") {
     return {
       level,
@@ -141,15 +155,27 @@ function toRegion(level: AdminLevel, p: AdminProperties): KoreaRegion {
       dongCount: p.dong_cnt ?? 0,
     };
   }
+  if (level === "emd") {
+    return {
+      level,
+      code: p.adm_cd2!,
+      name: p.dong!,
+      sidoCode: p.sido,
+      sidoName: p.sidonm,
+      sggCode: p.sgg,
+      sggName: p.sggnm,
+      dongCount: 1,
+      hasRi: !!p.has_ri,
+    };
+  }
   return {
-    level,
-    code: p.adm_cd2!,
-    name: p.dong!,
-    sidoCode: p.sido,
-    sidoName: p.sidonm,
-    sggCode: p.sgg,
-    sggName: p.sggnm,
-    dongCount: 1,
+    level: "ri",
+    code: p.li_cd!,
+    name: p.li_nm!,
+    sidoCode: p.emd_adm?.slice(0, 2) ?? "",
+    sidoName: "",
+    emdCode: p.emd_adm,
+    dongCount: 0,
   };
 }
 
@@ -166,12 +192,15 @@ function featureBounds(geom: GeoJSON.Geometry): LngLatBounds {
   return bounds;
 }
 
+// 항상 false (리 소스에는 sido 속성이 없지만 null ≠ ''로 역시 false)
 const NONE: MapLibreGL.FilterSpecification = ["==", ["get", "sido"], ""];
+const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
 const SOURCES = [
   { src: "korea-sido", key: "sido", promoteId: "sido", lineWidth: 1.4 },
   { src: "korea-sgg", key: "sgg", promoteId: "sgg", lineWidth: 0.9 },
   { src: "korea-emd", key: "emd", promoteId: "adm_cd2", lineWidth: 0.6 },
+  { src: "korea-ri", key: "ri", promoteId: "li_cd", lineWidth: 0.5 },
 ] as const;
 
 /**
@@ -206,9 +235,12 @@ export function KoreaAdminLayer({
     emd: FeatureCollection | null;
   } | null>(null);
   const [drill, setDrill] = useState<KoreaDrill | null>(null);
+  // 리는 시도 단위 청크로 lazy-fetch해 누적한다.
+  const [riData, setRiData] = useState<FeatureCollection>(EMPTY);
+  const riLoaded = useRef<Set<string>>(new Set());
 
   // 읍면동 (1.6MB) is only fetched once it's actually needed.
-  const needsEmd = level === "emd" || drill?.level === "sgg";
+  const needsEmd = level === "emd" || drill?.level === "sgg" || drill?.level === "emd";
 
   const opacities = { base: 0.03, hover: 0.16, selected: 0.3, ...opacity };
   const lineColor = boundaryColor ?? (resolvedTheme === "dark" ? "#52525b" : "#94a3b8");
@@ -238,35 +270,72 @@ export function KoreaAdminLayer({
     };
   }, [data, dataBaseUrl, needsEmd]);
 
+  // ---- lazy-load the drilled 시도's 리 chunk ----
+  useEffect(() => {
+    if (drill?.level !== "emd") return;
+    const sido = drill.sidoCode;
+    if (riLoaded.current.has(sido)) return;
+    let cancelled = false;
+    const chunk = data?.ri?.[sido]
+      ? Promise.resolve(data.ri[sido])
+      : fetchData(`${dataBaseUrl}/ri/${sido}.json`);
+    chunk.then((c) => {
+      if (cancelled || riLoaded.current.has(sido)) return;
+      riLoaded.current.add(sido);
+      setRiData((prev) => ({
+        type: "FeatureCollection",
+        features: [...prev.features, ...c.features],
+      }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [drill, data, dataBaseUrl]);
+
   // ---- level/drill filters ----
-  const filters = useMemo((): Record<"sido" | "sgg" | "emd", MapLibreGL.FilterSpecification | null> => {
-    if (level === "emd") return { sido: NONE, sgg: NONE, emd: null };
+  const filters = useMemo((): Record<
+    (typeof SOURCES)[number]["key"],
+    MapLibreGL.FilterSpecification | null
+  > => {
+    const F: Record<string, MapLibreGL.FilterSpecification | null> = {
+      sido: NONE,
+      sgg: NONE,
+      emd: NONE,
+      ri: NONE,
+    };
+    if (level === "emd") {
+      if (drill?.level === "emd") {
+        F.emd = ["!=", ["get", "adm_cd2"], drill.code];
+        F.ri = ["==", ["get", "emd_adm"], drill.code];
+      } else F.emd = null;
+      return F;
+    }
     if (level === "sgg") {
-      if (drill?.level === "sgg") {
-        return {
-          sido: NONE,
-          sgg: ["!=", ["get", "sgg"], drill.code],
-          emd: ["==", ["get", "sgg"], drill.code],
-        };
-      }
-      return { sido: NONE, sgg: null, emd: NONE };
+      if (drill?.level === "emd") {
+        F.sgg = ["!=", ["get", "sgg"], drill.sggCode];
+        F.emd = ["all", ["==", ["get", "sgg"], drill.sggCode], ["!=", ["get", "adm_cd2"], drill.code]];
+        F.ri = ["==", ["get", "emd_adm"], drill.code];
+      } else if (drill?.level === "sgg") {
+        F.sgg = ["!=", ["get", "sgg"], drill.code];
+        F.emd = ["==", ["get", "sgg"], drill.code];
+      } else F.sgg = null;
+      return F;
     }
     // level === "sido"
-    if (drill?.level === "sgg") {
-      return {
-        sido: ["!=", ["get", "sido"], drill.sidoCode],
-        sgg: ["all", ["==", ["get", "sido"], drill.sidoCode], ["!=", ["get", "sgg"], drill.code]],
-        emd: ["==", ["get", "sgg"], drill.code],
-      };
-    }
-    if (drill?.level === "sido") {
-      return {
-        sido: ["!=", ["get", "sido"], drill.code],
-        sgg: ["==", ["get", "sido"], drill.code],
-        emd: NONE,
-      };
-    }
-    return { sido: null, sgg: NONE, emd: NONE };
+    if (drill?.level === "emd") {
+      F.sido = ["!=", ["get", "sido"], drill.sidoCode];
+      F.sgg = ["all", ["==", ["get", "sido"], drill.sidoCode], ["!=", ["get", "sgg"], drill.sggCode]];
+      F.emd = ["all", ["==", ["get", "sgg"], drill.sggCode], ["!=", ["get", "adm_cd2"], drill.code]];
+      F.ri = ["==", ["get", "emd_adm"], drill.code];
+    } else if (drill?.level === "sgg") {
+      F.sido = ["!=", ["get", "sido"], drill.sidoCode];
+      F.sgg = ["all", ["==", ["get", "sido"], drill.sidoCode], ["!=", ["get", "sgg"], drill.code]];
+      F.emd = ["==", ["get", "sgg"], drill.code];
+    } else if (drill) {
+      F.sido = ["!=", ["get", "sido"], drill.code];
+      F.sgg = ["==", ["get", "sido"], drill.code];
+    } else F.sido = null;
+    return F;
   }, [level, drill]);
 
   // ---- sources + layers (re-added whenever the style reloads) ----
@@ -287,7 +356,7 @@ export function KoreaAdminLayer({
     };
 
     for (const { src, key, promoteId, lineWidth } of SOURCES) {
-      const collection = geo[key];
+      const collection = key === "ri" ? riData : geo[key];
       if (!collection) continue;
       map.addSource(src, { type: "geojson", data: collection, promoteId });
       map.addLayer(
@@ -332,6 +401,13 @@ export function KoreaAdminLayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoaded, map, geo]);
 
+  // ---- push accumulated 리 chunks into the source ----
+  useEffect(() => {
+    if (!isLoaded || !map) return;
+    const source = map.getSource("korea-ri") as MapLibreGL.GeoJSONSource | undefined;
+    source?.setData(riData as never);
+  }, [isLoaded, map, geo, riData]);
+
   // ---- keep paint in sync with theme/props ----
   useEffect(() => {
     if (!isLoaded || !map) return;
@@ -370,14 +446,20 @@ export function KoreaAdminLayer({
   useEffect(() => {
     if (!isLoaded || !map || !geo || !interactive) return;
 
-    const levelOf = (source: string): AdminLevel =>
-      source === "korea-emd" ? "emd" : source === "korea-sgg" ? "sgg" : "sido";
-    const idOf = (l: AdminLevel, p: AdminProperties) =>
-      l === "emd" ? p.adm_cd2! : l === "sgg" ? p.sgg! : p.sido;
+    const levelOf = (source: string): AdminLevel | "ri" =>
+      source === "korea-ri"
+        ? "ri"
+        : source === "korea-emd"
+          ? "emd"
+          : source === "korea-sgg"
+            ? "sgg"
+            : "sido";
+    const idOf = (l: AdminLevel | "ri", p: AdminProperties) =>
+      l === "ri" ? p.li_cd! : l === "emd" ? p.adm_cd2! : l === "sgg" ? p.sgg! : p.sido;
 
     const queryAt = (point: MapLibreGL.Point) => {
-      const layers = ["korea-emd-fill", "korea-sgg-fill", "korea-sido-fill"].filter((l) =>
-        map.getLayer(l),
+      const layers = ["korea-ri-fill", "korea-emd-fill", "korea-sgg-fill", "korea-sido-fill"].filter(
+        (l) => map.getLayer(l),
       );
       return layers.length ? map.queryRenderedFeatures(point, { layers })[0] : undefined;
     };
@@ -413,12 +495,15 @@ export function KoreaAdminLayer({
       const l = levelOf(f.source);
       const region = toRegion(l, p);
 
-      const canDrill = latest.current.drillDown && l !== "emd";
+      const canDrill =
+        latest.current.drillDown && (l === "sido" || l === "sgg" || (l === "emd" && !!p.has_ri));
       if (canDrill) {
         const next: KoreaDrill =
           l === "sido"
             ? { level: "sido", code: p.sido }
-            : { level: "sgg", code: p.sgg!, sidoCode: p.sido };
+            : l === "sgg"
+              ? { level: "sgg", code: p.sgg!, sidoCode: p.sido }
+              : { level: "emd", code: p.adm_cd2!, sggCode: p.sgg!, sidoCode: p.sido };
         setDrill(next);
         latest.current.onDrillChange?.(next);
         if (latest.current.fitBoundsOnDrill) {

@@ -2,7 +2,7 @@
 
 Korean administrative boundaries for [mapcn](https://mapcn.dev) — install with one command, compose like any mapcn component.
 
-**mapcn 위에 얹는 대한민국 행정구역 컴포넌트.** 시도/시군구 경계를 실제 지도 위에 렌더링하고, hover · 선택 · **시도 클릭 → 시군구 분리(드릴다운)** 를 지원합니다.
+**mapcn 위에 얹는 대한민국 행정구역 컴포넌트.** 시도/시군구 경계를 실제 지도 위에 렌더링하고, hover · 선택 · **시도 → 시군구 → 행정동 → 리(里) 드릴다운**을 지원합니다.
 
 ## Installation
 
@@ -38,13 +38,13 @@ export function Page() {
 | Prop | Type | Default | Description |
 |---|---|---|---|
 | `level` | `"sido" \| "sgg" \| "emd"` | `"sido"` | Which admin level to render nationwide |
-| `drillDown` | `boolean` | `true` | Click a region to split it into the next level (시도 → 시군구 → 읍면동) |
+| `drillDown` | `boolean` | `true` | Click a region to split it into the next level (시도 → 시군구 → 읍면동 → 리) |
 | `interactive` | `boolean` | `true` | Hover/click interactions |
 | `accentColor` | `string` | `#3b82f6` | Hover/selected fill & ring color |
 | `boundaryColor` | `string` | per theme | Boundary line color |
 | `opacity` | `{ base, hover, selected }` | `0.03 / 0.16 / 0.3` | Fill opacities |
 | `fitBoundsOnDrill` | `boolean` | `true` | Zoom to a 시도 when drilling in |
-| `data` | `{ sido?, sgg?, emd? }` | – | Provide GeoJSON directly (skip fetching) |
+| `data` | `{ sido?, sgg?, emd?, ri? }` | – | Provide GeoJSON directly (skip fetching) |
 | `dataBaseUrl` | `string` | jsDelivr CDN | Where to fetch `sido.json` / `sgg.json` / `emd.json` |
 | `onRegionClick` | `(r: KoreaRegion) => void` | – | Region clicked |
 | `onRegionHover` | `(r: KoreaRegion \| null) => void` | – | Hovered region changed |
@@ -54,7 +54,7 @@ export function Page() {
 
 ```ts
 type KoreaRegion = {
-  level: "sido" | "sgg" | "emd";
+  level: "sido" | "sgg" | "emd" | "ri";
   code: string;       // 통계청 코드 (시도 2자리 / 시군구 5자리)
   name: string;       // "서울특별시", "종로구", …
   sidoCode: string;
@@ -68,7 +68,7 @@ Statistics join: use `code` to join your own data (population, sales, …) and d
 
 ## Data
 
-- Boundaries: [vuski/admdongkor](https://github.com/vuski/admdongkor) `ver20260701` (원출처: 통계청 SGIS), simplified with mapshaper to 시도 16 (115KB) / 시군구 256 (604KB) / 읍면동 3,558 (1.6MB, lazy-loaded only when needed).
+- Boundaries: [vuski/admdongkor](https://github.com/vuski/admdongkor) `ver20260701` (원출처: 통계청 SGIS), simplified with mapshaper to 시도 16 (115KB) / 시군구 256 (604KB) / 읍면동 3,558 (1.6MB, lazy) / 리 15,088 (행안부 법정리, 시도별 청크 lazy — 리는 각 리 중심점의 공간 매칭으로 행정 읍면동에 연결).
 - Served from this repo via jsDelivr; self-host by copying `data/` and setting `dataBaseUrl`.
 - Note: the 2026-07 dataset reflects the 광주+전남 merger (전남광주통합특별시), so there are 16 시도.
 
