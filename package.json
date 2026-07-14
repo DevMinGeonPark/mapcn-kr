@@ -1,0 +1,13 @@
+{
+  "name": "mapcn-kr",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Korean administrative boundary components for mapcn (shadcn-style registry)",
+  "scripts": {
+    "build": "shadcn build"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "shadcn": "^3.0.0"
+  }
+}
