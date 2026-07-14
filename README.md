@@ -37,24 +37,24 @@ export function Page() {
 
 | Prop | Type | Default | Description |
 |---|---|---|---|
-| `level` | `"sido" \| "sgg"` | `"sido"` | Which admin level to render nationwide |
-| `drillDown` | `boolean` | `true` | Click a 시도 to split it into its 시군구 |
+| `level` | `"sido" \| "sgg" \| "emd"` | `"sido"` | Which admin level to render nationwide |
+| `drillDown` | `boolean` | `true` | Click a region to split it into the next level (시도 → 시군구 → 읍면동) |
 | `interactive` | `boolean` | `true` | Hover/click interactions |
 | `accentColor` | `string` | `#3b82f6` | Hover/selected fill & ring color |
 | `boundaryColor` | `string` | per theme | Boundary line color |
 | `opacity` | `{ base, hover, selected }` | `0.03 / 0.16 / 0.3` | Fill opacities |
 | `fitBoundsOnDrill` | `boolean` | `true` | Zoom to a 시도 when drilling in |
-| `data` | `{ sido?, sgg? }` | – | Provide GeoJSON directly (skip fetching) |
-| `dataBaseUrl` | `string` | jsDelivr CDN | Where to fetch `sido.json` / `sgg.json` |
+| `data` | `{ sido?, sgg?, emd? }` | – | Provide GeoJSON directly (skip fetching) |
+| `dataBaseUrl` | `string` | jsDelivr CDN | Where to fetch `sido.json` / `sgg.json` / `emd.json` |
 | `onRegionClick` | `(r: KoreaRegion) => void` | – | Region clicked |
 | `onRegionHover` | `(r: KoreaRegion \| null) => void` | – | Hovered region changed |
-| `onDrillChange` | `(sido: KoreaRegion \| null) => void` | – | Drill-down entered/left a province |
+| `onDrillChange` | `(drill: KoreaDrill \| null) => void` | – | Drill-down entered/left a province |
 
 ### `KoreaRegion`
 
 ```ts
 type KoreaRegion = {
-  level: "sido" | "sgg";
+  level: "sido" | "sgg" | "emd";
   code: string;       // 통계청 코드 (시도 2자리 / 시군구 5자리)
   name: string;       // "서울특별시", "종로구", …
   sidoCode: string;
@@ -68,7 +68,7 @@ Statistics join: use `code` to join your own data (population, sales, …) and d
 
 ## Data
 
-- Boundaries: [vuski/admdongkor](https://github.com/vuski/admdongkor) `ver20260701` (원출처: 통계청 SGIS), simplified with mapshaper to 시도 16 (115KB) / 시군구 256 (604KB).
+- Boundaries: [vuski/admdongkor](https://github.com/vuski/admdongkor) `ver20260701` (원출처: 통계청 SGIS), simplified with mapshaper to 시도 16 (115KB) / 시군구 256 (604KB) / 읍면동 3,558 (1.6MB, lazy-loaded only when needed).
 - Served from this repo via jsDelivr; self-host by copying `data/` and setting `dataBaseUrl`.
 - Note: the 2026-07 dataset reflects the 광주+전남 merger (전남광주통합특별시), so there are 16 시도.
 
@@ -92,7 +92,7 @@ npx mapshaper -i HangJeongDong_*.geojson -simplify 3% keep-shapes -clean \
 
 ## Roadmap
 
-- [ ] 읍면동 level via PMTiles (3,558 features)
+- [x] 읍면동 level (GeoJSON, lazy-loaded) — PMTiles migration for lighter payloads
 - [ ] Choropleth helper (`value`/`colorScale` props)
 - [ ] Historical boundaries (admdongkor ships 1975→present)
 
