@@ -4,6 +4,10 @@ Korean administrative boundaries for [mapcn](https://mapcn.dev) — install with
 
 **mapcn 위에 얹는 대한민국 행정구역 컴포넌트.** 시도/시군구 경계를 실제 지도 위에 렌더링하고, hover · 선택 · **시도 → 시군구 → 행정동 → 리(里) 드릴다운**을 지원합니다.
 
+![mapcn-kr demo](docs/demo.gif)
+
+▶ **[라이브 데모](https://devmingeonpark.github.io/mapcn-kr/)** · [데모 영상 (mp4)](docs/demo.mp4)
+
 ## Installation
 
 Requires a [shadcn/ui](https://ui.shadcn.com) project (mapcn's `map` component is installed automatically as a dependency).
